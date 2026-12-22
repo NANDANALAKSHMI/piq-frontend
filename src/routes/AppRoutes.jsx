@@ -23,6 +23,7 @@ const VendorDetailPage = lazy(() => import('../pages/VendorDetailPage.jsx'));
 const ServicesPage = lazy(() => import('../pages/ServicesPage.jsx'));
 const ServiceFormPage = lazy(() => import('../pages/ServiceFormPage.jsx'));
 const ServiceDetailPage = lazy(() => import('../pages/ServiceDetailPage.jsx'));
+const QuestionsPage = lazy(() => import('../pages/QuestionsPage.jsx'));
 const NotificationsPage = lazy(() => import('../pages/NotificationsPage.jsx'));
 const TeamPage = lazy(() => import('../pages/TeamPage.jsx'));
 const SettingsPage = lazy(() => import('../pages/SettingsPage.jsx'));
@@ -88,6 +89,7 @@ export default function AppRoutes() {
         <Route path="services/:serviceId" element={page(ServiceDetailPage)} />
         <Route path="services/:serviceId/edit" element={page(ServiceFormPage)} />
         <Route path="categories" element={<Navigate to="/services" replace />} />
+        <Route path="questions" element={page(QuestionsPage)} />
         <Route path="notifications" element={page(NotificationsPage)} />
         <Route path="team" element={page(TeamPage)} />
         <Route path="reports" element={<ComingSoonPage title="Reports" />} />

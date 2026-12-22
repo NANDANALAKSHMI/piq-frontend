@@ -1,3 +1,4 @@
+import { lookup } from 'node:dns/promises';
 import nodemailer from 'nodemailer';
 import { HttpError } from './_lib/firebaseToken.js';
 import { clean, env, readBody, requireAdmin } from './_lib/auth.js';
@@ -29,7 +30,7 @@ function appUrl(req) {
   return `${proto}://${host}`;
 }
 
-function createMailer() {
+export async function createMailer() {
   const user = env('SMTP_USER');
   const pass = env('SMTP_PASS').replace(/\s+/g, ''); // Google shows App Passwords in groups of four
   const missing = [!user && 'SMTP_USER', !pass && 'SMTP_PASS'].filter(Boolean);
@@ -41,13 +42,17 @@ function createMailer() {
     );
   }
   const port = Number(env('SMTP_PORT', '465'));
+  const host = env('SMTP_HOST', 'smtp.gmail.com');
+  // IPv4 only: nodemailer's own resolver also waits on an AAAA query, which hangs ~45s on some home routers.
+  const { address } = await lookup(host, { family: 4 }).catch(() => ({ address: host }));
   const transport = nodemailer.createTransport({
-    host: env('SMTP_HOST', 'smtp.gmail.com'),
+    host: address,
+    tls: { servername: host },
     port,
     secure: port === 465,
     auth: { user, pass },
-    connectionTimeout: 10_000,
-    greetingTimeout: 10_000,
+    connectionTimeout: 30_000, // also caps the DNS lookup; 10s was too short on slow home-router DNS
+    greetingTimeout: 15_000,
     socketTimeout: 20_000,
   });
   return { user, transport };
@@ -68,7 +73,7 @@ export default async function handler(req, res) {
     if (!EMAIL_PATTERN.test(email)) throw new HttpError(400, 'Enter a valid email address.');
     if (!name) throw new HttpError(400, 'Add the person’s name.');
 
-    const { user, transport } = createMailer();
+    const { user, transport } = await createMailer();
     const inviteUrl = `${appUrl(req)}/login?invite=${encodeURIComponent(email)}`;
     const message = buildInviteEmail({ name, email, title, inviterName: inviter.name, inviteUrl });
 

@@ -15,6 +15,8 @@ import ServicePicker from '../features/projects/ServicePicker.jsx';
 import QuickAddClientModal from '../features/projects/QuickAddClientModal.jsx';
 import QuickAddServiceModal from '../features/services/QuickAddServiceModal.jsx';
 import PeoplePicker from '../features/projects/PeoplePicker.jsx';
+import useQuestions from '../hooks/useQuestions.js';
+import { Chip } from '../components/common/Tabs.jsx';
 import { cn, daysFromToday } from '../utils/formatters.js';
 
 function SectionTitle({ number, title, subtitle, action }) {
@@ -91,6 +93,11 @@ function AddProjectForm({ project }) {
   const [saving, setSaving] = useState(false);
   /** Pop-ups to add a client / service without leaving this page. */
   const [quickAdd, setQuickAdd] = useState(null);
+  /** Narrow the suggested vendors to those who answered a question Yes (or No). */
+  const { questions } = useQuestions();
+  const [vendorFilter, setVendorFilter] = useState({ questionId: '', answer: '' });
+  const filterQuestions = questions.filter((q) => q.active && (q.type === 'yesno' || q.type === 'options'));
+  const filterQuestion = filterQuestions.find((q) => q.id === vendorFilter.questionId);
 
   const set = (patch) => setForm((current) => ({ ...current, ...patch }));
 
@@ -110,7 +117,12 @@ function AddProjectForm({ project }) {
 
   /** One row per chosen service that has active vendors; nothing is pre-chosen. */
   const vendorRows = chosen
-    .map((service) => ({ service, options: suggestVendors(vendors, service.id), chosen: form.vendorChoices[service.id] ?? '' }))
+    .map((service) => {
+      const picked = form.vendorChoices[service.id] ?? '';
+      const matches = (v) => !vendorFilter.questionId || !vendorFilter.answer || v.answers?.[vendorFilter.questionId] === vendorFilter.answer;
+      // a vendor already picked stays listed even if the filter would hide it
+      return { service, options: suggestVendors(vendors, service.id).filter((v) => matches(v) || v.id === picked), chosen: picked };
+    })
     .filter((row) => row.options.length);
 
   const teamIds = form.teamIds;
@@ -328,9 +340,40 @@ function AddProjectForm({ project }) {
             title="Vendors for this project"
             subtitle="Optional. Vendors offering the chosen services; preferred vendors first."
           />
+          {filterQuestions.length > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <SelectControl
+                aria-label="Filter vendors by question"
+                value={vendorFilter.questionId}
+                onChange={(e) => {
+                  const next = filterQuestions.find((q) => q.id === e.target.value);
+                  setVendorFilter({ questionId: e.target.value, answer: next?.type === 'yesno' ? 'Yes' : '' });
+                }}
+                placeholder="Filter vendors by question"
+                options={filterQuestions.map((q) => ({ value: q.id, label: q.text }))}
+                className="min-w-0 flex-1"
+              />
+              {filterQuestion?.type === 'yesno' &&
+                ['Yes', 'No'].map((answer) => (
+                  <Chip key={answer} active={vendorFilter.answer === answer} onClick={() => setVendorFilter((current) => ({ ...current, answer }))}>
+                    {answer}
+                  </Chip>
+                ))}
+              {filterQuestion?.type === 'options' && (
+                <SelectControl
+                  aria-label="Answer"
+                  value={vendorFilter.answer}
+                  onChange={(e) => setVendorFilter((current) => ({ ...current, answer: e.target.value }))}
+                  placeholder="Any answer"
+                  options={filterQuestion.options}
+                  className="w-full sm:w-56"
+                />
+              )}
+            </div>
+          )}
           <div className="flex flex-col gap-3">
             {vendorRows.length === 0 && (
-              <p className="text-[13px] text-muted">{chosen.length ? 'No active vendors offer these services yet.' : 'Choose services to see matching vendors.'}</p>
+              <p className="text-[13px] text-muted">{chosen.length ? (vendorFilter.questionId && vendorFilter.answer ? 'No vendors match this question and answer.' : 'No active vendors offer these services yet.') : 'Choose services to see matching vendors.'}</p>
             )}
             {vendorRows.map(({ service, options, chosen: vendorId }) => {
               const vendor = options.find((o) => o.id === vendorId);

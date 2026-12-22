@@ -1,19 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Briefcase, Download, Plus, SearchX, TriangleAlert, X } from 'lucide-react';
+import { Briefcase, Download, Plus, SearchX, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import PageHeader from '../components/common/PageHeader.jsx';
 import Button from '../components/common/Button.jsx';
 import Card from '../components/common/Card.jsx';
 import SearchInput from '../components/common/SearchInput.jsx';
-import { SelectControl } from '../components/common/FormFields.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import { ProjectGroup, ProjectRow } from '../features/projects/ProjectRow.jsx';
+import FilterDrawer from '../features/projects/FilterDrawer.jsx';
 import { statusLabel } from '../features/projects/StatusMenu.jsx';
 import { useAppData } from '../context/AppDataContext.jsx';
 import useServerSearch from '../hooks/useServerSearch.js';
 import useLookups from '../hooks/useLookups.js';
 import useServices from '../hooks/useServices.js';
+import useQuestions from '../hooks/useQuestions.js';
 import { displayStatus, isOverdue, projectProgress, serviceNames } from '../utils/projects.js';
 import { cn, daysUntil } from '../utils/formatters.js';
 import { exportCsv } from '../utils/exportCsv.js';
@@ -51,16 +52,19 @@ const DUE_FILTERS = [
   { value: 'past', label: 'Past due date' },
 ];
 
-const EMPTY_FILTERS = { city: '', service: '', staff: '', due: '' };
+const EMPTY_FILTERS = { city: '', service: '', staff: '', due: '', questionId: '', answer: '' };
 
 export default function ProjectsPage() {
-  const { projects, projectsLoading, projectsError, members, setProjectStatus } = useAppData();
+  const { projects, projectsLoading, projectsError, members, vendors, setProjectStatus } = useAppData();
   const { services } = useServices();
+  const { questions } = useQuestions();
   const lookups = useLookups();
   const { showToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const closeFilters = useCallback(() => setFilterOpen(false), []); // stable, so the drawer doesn't re-grab focus on every change
   const [toggled, setToggled] = useState({});
   const [shown, setShown] = useState({});
   const [savingId, setSavingId] = useState(null);
@@ -91,7 +95,9 @@ export default function ProjectsPage() {
     }
   };
 
-  const setFilter = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
+  const patchFilters = (patch) => setFilters((current) => ({ ...current, ...patch }));
+  /** Yes/No and option questions can be filtered: a project matches when one of its vendors gave that answer. */
+  const filterQuestions = questions.filter((q) => q.active && (q.type === 'yesno' || q.type === 'options'));
 
   /** Only cities that projects are actually in. */
   const cityOptions = useMemo(
@@ -109,6 +115,7 @@ export default function ProjectsPage() {
       if (filters.city && lookups.projectCity(project) !== filters.city) return false;
       if (filters.service && !project.services.some((s) => s.serviceId === filters.service)) return false;
       if (filters.staff && !project.teamIds.includes(filters.staff)) return false;
+      if (filters.questionId && filters.answer && !project.vendorIds.some((id) => vendors.find((v) => v.id === id)?.answers?.[filters.questionId] === filters.answer)) return false;
       if (filters.due) {
         const days = daysUntil(project.dueDate);
         if (filters.due === 'week' && !(days >= 0 && days <= 7)) return false;
@@ -117,7 +124,7 @@ export default function ProjectsPage() {
       }
       return true;
     });
-  }, [projects, query, filters, lookups, searchFilter]);
+  }, [projects, query, filters, lookups, searchFilter, vendors]);
 
   const tabs = STATUS_TABS.map((tab) => ({ ...tab, count: filtered.filter(tab.match).length }));
   const tabRows = filtered.filter(STATUS_TABS.find((t) => t.id === activeTab).match);
@@ -127,11 +134,13 @@ export default function ProjectsPage() {
     rows: tabRows.filter((p) => p.status === status).sort(byPriorityThenDue),
   })).filter((group) => group.rows.length);
 
+  const filterQuestion = filterQuestions.find((q) => q.id === filters.questionId);
   const activeFilterChips = [
-    filters.city && { key: 'city', label: `City: ${filters.city}` },
-    filters.service && { key: 'service', label: `Service: ${services.find((s) => s.id === filters.service)?.name ?? '—'}` },
-    filters.staff && { key: 'staff', label: `Staff: ${lookups.getMember(filters.staff)?.name}` },
-    filters.due && { key: 'due', label: DUE_FILTERS.find((d) => d.value === filters.due)?.label },
+    filters.city && { key: 'city', label: `City: ${filters.city}`, clear: { city: '' } },
+    filters.service && { key: 'service', label: `Service: ${services.find((s) => s.id === filters.service)?.name ?? '—'}`, clear: { service: '' } },
+    filters.staff && { key: 'staff', label: `Staff: ${lookups.getMember(filters.staff)?.name}`, clear: { staff: '' } },
+    filters.due && { key: 'due', label: DUE_FILTERS.find((d) => d.value === filters.due)?.label, clear: { due: '' } },
+    filterQuestion && filters.answer && { key: 'question', label: `${filterQuestion.text}: ${filters.answer}`, clear: { questionId: '', answer: '' } },
   ].filter(Boolean);
 
   const clearAll = () => {
@@ -209,12 +218,12 @@ export default function ProjectsPage() {
 
       <Card>
         <div className="flex flex-col gap-3.5">
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
-            <SearchInput value={query} onChange={setQuery} placeholder="Project name, ID or client" className="sm:col-span-2 lg:col-span-1" />
-            <SelectControl aria-label="City" value={filters.city} onChange={(e) => setFilter('city', e.target.value)} placeholder="City: All" options={cityOptions} />
-            <SelectControl aria-label="Service" value={filters.service} onChange={(e) => setFilter('service', e.target.value)} placeholder="Service: All" options={services.map((s) => ({ value: s.id, label: s.name }))} />
-            <SelectControl aria-label="Assigned staff" value={filters.staff} onChange={(e) => setFilter('staff', e.target.value)} placeholder="Staff: Anyone" options={members.map((m) => ({ value: m.id, label: m.name }))} />
-            <SelectControl aria-label="Due date" value={filters.due} onChange={(e) => setFilter('due', e.target.value)} options={DUE_FILTERS} />
+          <div className="flex flex-wrap items-center gap-2.5">
+            <SearchInput value={query} onChange={setQuery} placeholder="Project name, ID or client" className="w-full sm:w-80" />
+            <Button icon={SlidersHorizontal} onClick={() => setFilterOpen(true)} className="relative">
+              Filters
+              {activeFilterChips.length > 0 && <span className="absolute -right-1 -top-1 size-2.5 rounded-full bg-gold ring-2 ring-surface" aria-label="Filters are on" />}
+            </Button>
           </div>
           {(activeFilterChips.length > 0 || query) && (
             <div className="flex flex-wrap items-center gap-2">
@@ -223,7 +232,7 @@ export default function ProjectsPage() {
                 <button
                   key={chip.key}
                   type="button"
-                  onClick={() => setFilter(chip.key, '')}
+                  onClick={() => patchFilters(chip.clear)}
                   className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-brand-line bg-brand-soft px-3 text-[13px] font-medium text-brand-ink hover:bg-brand-soft-hover"
                 >
                   {chip.label}
@@ -287,6 +296,19 @@ export default function ProjectsPage() {
           })}
         </div>
       )}
+
+      <FilterDrawer
+        open={filterOpen}
+        onClose={closeFilters}
+        filters={filters}
+        setFilters={patchFilters}
+        onClear={() => setFilters(EMPTY_FILTERS)}
+        cityOptions={cityOptions}
+        services={services}
+        members={members}
+        dueOptions={DUE_FILTERS}
+        questions={filterQuestions}
+      />
     </div>
   );
 }

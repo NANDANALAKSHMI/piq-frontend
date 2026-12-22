@@ -53,6 +53,11 @@ service cloud.firestore {
     }
 
     // Services and their sub-services, managed from the Services page.
+    // Yes/No questions answered for each vendor (Questions page).
+    match /questions/{questionId} {
+      allow read, write: if isAdmin();
+    }
+
     match /services/{serviceId} {
       allow read, write: if isAdmin();
     }

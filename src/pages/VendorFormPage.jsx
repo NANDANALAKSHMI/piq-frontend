@@ -6,9 +6,12 @@ import Button from '../components/common/Button.jsx';
 import Card, { CardHeader } from '../components/common/Card.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import ServicePicker from '../features/projects/ServicePicker.jsx';
+import QuestionAnswers from '../features/vendors/QuestionAnswers.jsx';
+import useQuestions from '../hooks/useQuestions.js';
 import QuickAddServiceModal from '../features/services/QuickAddServiceModal.jsx';
 import { StatusBadge } from '../components/common/Badge.jsx';
-import { TextArea, TextField } from '../components/common/FormFields.jsx';
+import { Checkbox, TextArea, TextField } from '../components/common/FormFields.jsx';
+import { sendVendorInvite } from '../lib/vendorInvite.js';
 import { useToast } from '../components/common/Toast.jsx';
 import { useAppData } from '../context/AppDataContext.jsx';
 import useServices from '../hooks/useServices.js';
@@ -28,7 +31,9 @@ const EMPTY = {
   address: '',
   serviceIds: [],
   subServiceIds: [],
+  answers: {},
   status: 'Approved',
+  sendInvite: true, // add form only: email the vendor once saved
 };
 
 const PHONE = /^[+\d][\d\s-]{7,}$/;
@@ -38,6 +43,8 @@ const EMAIL = /^\S+@\S+\.\S+$/;
 function VendorForm({ initial, vendorId }) {
   const { addVendor, updateVendor } = useAppData();
   const { services, loading: servicesLoading } = useServices();
+  const { questions } = useQuestions();
+  const activeQuestions = questions.filter((q) => q.active);
   const { citiesOf, addCity } = useLocations();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -86,15 +93,27 @@ function VendorForm({ initial, vendorId }) {
       address: form.address.trim(),
       serviceIds,
       subServiceIds: form.subServiceIds.filter((id) => subIds.has(id)),
+      // keep answers only for questions that still exist
+      answers: Object.fromEntries(Object.entries(form.answers).filter(([id, answer]) => questions.some((q) => q.id === id) && String(answer).trim())),
       status: form.status,
     };
 
     setSaving(true);
     try {
       const id = editing ? (await updateVendor(vendorId, draft), vendorId) : await addVendor(draft);
+      // The vendor is already saved: a failed email is reported, never blocks.
+      let mailError = '';
+      if (!editing && form.sendInvite && EMAIL.test(draft.email)) {
+        try {
+          await sendVendorInvite({ name: draft.name, contactPerson: draft.contactPerson, email: draft.email });
+        } catch (err) {
+          mailError = err.message;
+        }
+      }
       // Remember a newly typed city so it's in the dropdown next time. Not worth failing the save over.
       if (city && !citiesOf(form.state, form.district).includes(city)) addCity(form.state, form.district, city).catch(() => {});
-      showToast(editing ? `${draft.name} updated.` : `${draft.name} added to vendors.`);
+      if (mailError) showToast(`${draft.name} was added, but the invitation email failed: ${mailError}`, { tone: 'error' });
+      else showToast(editing ? `${draft.name} updated.` : `${draft.name} added to vendors${form.sendInvite && EMAIL.test(draft.email) ? ' and invited by email' : ''}.`);
       navigate(`/vendors/${id}`);
     } catch (err) {
       showToast(err.message, { tone: 'error' });
@@ -129,6 +148,14 @@ function VendorForm({ initial, vendorId }) {
           <TextField label="Contact person" value={form.contactPerson} onChange={update('contactPerson')} placeholder="Full name" />
           <TextField label="Phone number" required type="tel" value={form.phone} onChange={update('phone')} error={errors.phone} placeholder="+91 " />
           <TextField label="Email" type="email" value={form.email} onChange={update('email')} error={errors.email} placeholder="name@company.com" />
+          {!editing && EMAIL.test(form.email.trim()) && (
+            <Checkbox
+              label="Email this vendor an invitation when saved"
+              checked={form.sendInvite}
+              onChange={(e) => setForm((current) => ({ ...current, sendInvite: e.target.checked }))}
+              className="sm:col-span-2"
+            />
+          )}
         </div>
       </Card>
 
@@ -185,6 +212,13 @@ function VendorForm({ initial, vendorId }) {
 
       </div>
       </div>
+
+      {activeQuestions.length > 0 && (
+        <Card>
+          <CardHeader title="Questions" subtitle="Answer what you know. New projects can filter vendors by the Yes/No and option answers." />
+          <QuestionAnswers questions={activeQuestions} value={form.answers} onChange={(answers) => setForm((current) => ({ ...current, answers }))} />
+        </Card>
+      )}
 
 
 

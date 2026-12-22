@@ -1,5 +1,6 @@
 import {
   Bell,
+  CircleHelp,
   Briefcase,
   ChartColumn,
   LayoutDashboard,
@@ -30,6 +31,7 @@ export const NAV_SECTIONS = [
     label: 'Setup',
     items: [
       { to: '/services', label: 'Services', icon: Wrench },
+      { to: '/questions', label: 'Questions', icon: CircleHelp },
       { to: '/team', label: 'Team', icon: UserRound },
       { to: '/reports', label: 'Reports', icon: ChartColumn },
       { to: '/settings', label: 'Settings', icon: SlidersHorizontal },
@@ -51,6 +53,7 @@ export const PAGE_TITLES = [
   ['/vendors/', 'Vendor'],
   ['/vendors', 'Vendors'],
   ['/services', 'Services'],
+  ['/questions', 'Questions'],
   ['/team', 'Team'],
   ['/reports', 'Reports'],
   ['/settings', 'Settings'],

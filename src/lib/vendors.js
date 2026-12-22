@@ -33,6 +33,8 @@ function toVendor(snapshot) {
     address: data.address ?? '',
     serviceIds: ids(data.serviceIds),
     subServiceIds: ids(data.subServiceIds),
+    // { [questionId]: answer text }
+    answers: Object.fromEntries(Object.entries(data.answers ?? {}).filter(([, answer]) => typeof answer === 'string' && answer.trim())),
     status: STATUS_VALUES.includes(data.status) ? data.status : 'Approved',
     createdAt: toDate(data.createdAt),
     updatedAt: toDate(data.updatedAt),

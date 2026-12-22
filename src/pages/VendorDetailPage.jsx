@@ -6,7 +6,8 @@ import Button from '../components/common/Button.jsx';
 import Card, { CardHeader } from '../components/common/Card.jsx';
 import Modal from '../components/common/Modal.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
-import { StatusBadge, Tag } from '../components/common/Badge.jsx';
+import Badge, { StatusBadge, Tag } from '../components/common/Badge.jsx';
+import useQuestions from '../hooks/useQuestions.js';
 import { useToast } from '../components/common/Toast.jsx';
 import { useAppData } from '../context/AppDataContext.jsx';
 import useServices from '../hooks/useServices.js';
@@ -65,6 +66,7 @@ export default function VendorDetailPage() {
   const { vendorId } = useParams();
   const { vendors, vendorsLoading } = useAppData();
   const { services } = useServices();
+  const { questions } = useQuestions();
   const navigate = useNavigate();
   const [deleteOpen, setDeleteOpen] = useState(false);
 
@@ -185,6 +187,31 @@ export default function VendorDetailPage() {
           <p className="text-[13px] text-muted">No services or sub-services selected.</p>
         )}
       </Card>
+
+      {questions.some((q) => vendor.answers?.[q.id]) && (
+        <Card>
+          <CardHeader title="Questions" />
+          <ul className="flex flex-col">
+            {questions
+              .filter((q) => vendor.answers?.[q.id])
+              .map((q) => (
+                <li key={q.id} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-1 border-b border-line py-2.5 text-sm last:border-0">
+                  <span className="text-muted">{q.text}</span>
+                  {q.type === 'yesno' ? (
+                    <Badge tone={vendor.answers[q.id] === 'Yes' ? 'green' : 'slate'} dot={false}>
+                      {vendor.answers[q.id]}
+                    </Badge>
+                  ) : (
+                    <span className="max-w-full whitespace-pre-line break-words font-medium sm:max-w-[60%] sm:text-right">
+                      {vendor.answers[q.id]}
+                      {q.unit && ` ${q.unit}`}
+                    </span>
+                  )}
+                </li>
+              ))}
+          </ul>
+        </Card>
+      )}
 
       <Card>
         <CardHeader title="Status & record" />
