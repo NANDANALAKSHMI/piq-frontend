@@ -14,7 +14,6 @@ import { useAppData } from '../context/AppDataContext.jsx';
 import useServerSearch from '../hooks/useServerSearch.js';
 import useLookups from '../hooks/useLookups.js';
 import useServices from '../hooks/useServices.js';
-import useQuestions from '../hooks/useQuestions.js';
 import { displayStatus, isOverdue, projectProgress, serviceNames } from '../utils/projects.js';
 import { cn, daysUntil } from '../utils/formatters.js';
 import { exportCsv } from '../utils/exportCsv.js';
@@ -52,12 +51,11 @@ const DUE_FILTERS = [
   { value: 'past', label: 'Past due date' },
 ];
 
-const EMPTY_FILTERS = { city: '', service: '', staff: '', due: '', questionId: '', answer: '' };
+const EMPTY_FILTERS = { city: '', service: '', staff: '', due: '' };
 
 export default function ProjectsPage() {
-  const { projects, projectsLoading, projectsError, members, vendors, setProjectStatus } = useAppData();
+  const { projects, projectsLoading, projectsError, members, setProjectStatus } = useAppData();
   const { services } = useServices();
-  const { questions } = useQuestions();
   const lookups = useLookups();
   const { showToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -96,8 +94,6 @@ export default function ProjectsPage() {
   };
 
   const patchFilters = (patch) => setFilters((current) => ({ ...current, ...patch }));
-  /** Yes/No and option questions can be filtered: a project matches when one of its vendors gave that answer. */
-  const filterQuestions = questions.filter((q) => q.active && (q.type === 'yesno' || q.type === 'options'));
 
   /** Only cities that projects are actually in. */
   const cityOptions = useMemo(
@@ -115,7 +111,6 @@ export default function ProjectsPage() {
       if (filters.city && lookups.projectCity(project) !== filters.city) return false;
       if (filters.service && !project.services.some((s) => s.serviceId === filters.service)) return false;
       if (filters.staff && !project.teamIds.includes(filters.staff)) return false;
-      if (filters.questionId && filters.answer && !project.vendorIds.some((id) => vendors.find((v) => v.id === id)?.answers?.[filters.questionId] === filters.answer)) return false;
       if (filters.due) {
         const days = daysUntil(project.dueDate);
         if (filters.due === 'week' && !(days >= 0 && days <= 7)) return false;
@@ -124,7 +119,7 @@ export default function ProjectsPage() {
       }
       return true;
     });
-  }, [projects, query, filters, lookups, searchFilter, vendors]);
+  }, [projects, query, filters, lookups, searchFilter]);
 
   const tabs = STATUS_TABS.map((tab) => ({ ...tab, count: filtered.filter(tab.match).length }));
   const tabRows = filtered.filter(STATUS_TABS.find((t) => t.id === activeTab).match);
@@ -134,13 +129,11 @@ export default function ProjectsPage() {
     rows: tabRows.filter((p) => p.status === status).sort(byPriorityThenDue),
   })).filter((group) => group.rows.length);
 
-  const filterQuestion = filterQuestions.find((q) => q.id === filters.questionId);
   const activeFilterChips = [
     filters.city && { key: 'city', label: `City: ${filters.city}`, clear: { city: '' } },
     filters.service && { key: 'service', label: `Service: ${services.find((s) => s.id === filters.service)?.name ?? '—'}`, clear: { service: '' } },
     filters.staff && { key: 'staff', label: `Staff: ${lookups.getMember(filters.staff)?.name}`, clear: { staff: '' } },
     filters.due && { key: 'due', label: DUE_FILTERS.find((d) => d.value === filters.due)?.label, clear: { due: '' } },
-    filterQuestion && filters.answer && { key: 'question', label: `${filterQuestion.text}: ${filters.answer}`, clear: { questionId: '', answer: '' } },
   ].filter(Boolean);
 
   const clearAll = () => {
@@ -307,7 +300,6 @@ export default function ProjectsPage() {
         services={services}
         members={members}
         dueOptions={DUE_FILTERS}
-        questions={filterQuestions}
       />
     </div>
   );

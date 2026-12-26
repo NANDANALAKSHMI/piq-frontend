@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Eye, Pencil, Plus, SearchX, Truck, TriangleAlert, X } from 'lucide-react';
+import { Eye, Pencil, Plus, SearchX, SlidersHorizontal, Truck, TriangleAlert, X } from 'lucide-react';
 import PageHeader from '../components/common/PageHeader.jsx';
 import Button from '../components/common/Button.jsx';
 import Card from '../components/common/Card.jsx';
@@ -8,12 +8,13 @@ import { StatusBadge, Tag } from '../components/common/Badge.jsx';
 import SearchInput from '../components/common/SearchInput.jsx';
 import DataTable from '../components/common/DataTable.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
-import { SelectControl } from '../components/common/FormFields.jsx';
 import { useAppData } from '../context/AppDataContext.jsx';
 import useServerSearch from '../hooks/useServerSearch.js';
 import useServices from '../hooks/useServices.js';
+import useQuestions from '../hooks/useQuestions.js';
+import { filterableQuestions, matchesAnswers } from '../features/vendors/QuestionFilters.jsx';
+import VendorFilterDrawer from '../features/vendors/VendorFilterDrawer.jsx';
 import { buildVendorLookups } from '../features/vendors/vendorLookups.js';
-import { VENDOR_STATUSES } from '../features/vendors/vendorStatus.js';
 
 const NO_FILTERS = { state: '', district: '', city: '', categoryId: '', status: '' };
 
@@ -38,6 +39,10 @@ export default function VendorsPage() {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState(NO_FILTERS);
+  const { questions } = useQuestions();
+  const [questionFilters, setQuestionFilters] = useState([]);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const closeFilters = useCallback(() => setFilterOpen(false), []); // stable, so the drawer doesn't re-grab focus on every change
 
   const lookups = useMemo(() => buildVendorLookups(services), [services]);
 
@@ -67,20 +72,41 @@ export default function VendorsPage() {
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const matchesLocally = (v) => `${v.name} ${v.contactPerson} ${v.phone} ${v.email} ${v.city}`.toLowerCase().includes(q);
+    const matchesLocally = (v) => `${v.code} ${v.name} ${v.contactPerson} ${v.phone} ${v.email} ${v.city}`.toLowerCase().includes(q);
     return searchFilter(vendors, matchesLocally).filter((v) => {
       if (filters.state && v.state !== filters.state) return false;
       if (filters.district && v.district !== filters.district) return false;
       if (filters.city && v.city !== filters.city) return false;
       if (filters.categoryId && !v.serviceIds.includes(filters.categoryId)) return false;
       if (filters.status && v.status !== filters.status) return false;
-      return true;
+      return matchesAnswers(v, questionFilters);
     });
-  }, [vendors, filters, query, searchFilter]);
+  }, [vendors, filters, questionFilters, query, searchFilter]);
 
-  const filtered = query.trim() || Object.values(filters).some(Boolean);
+  const answeredQuestions = filterableQuestions(questions);
+  const clearField = (...keys) => () => setFilters((current) => ({ ...current, ...Object.fromEntries(keys.map((k) => [k, ''])) }));
+  const chips = [
+    filters.state && { key: 'state', label: `State: ${filters.state}`, clear: clearField('state', 'district', 'city') },
+    filters.district && { key: 'district', label: `District: ${filters.district}`, clear: clearField('district', 'city') },
+    filters.city && { key: 'city', label: `City: ${filters.city}`, clear: clearField('city') },
+    filters.categoryId && { key: 'category', label: `Service: ${services.find((c) => c.id === filters.categoryId)?.name ?? '—'}`, clear: clearField('categoryId') },
+    filters.status && { key: 'status', label: `Status: ${filters.status}`, clear: clearField('status') },
+    ...questionFilters
+      .filter((f) => f.answer)
+      .map((f) => ({
+        key: f.questionId,
+        label: `${answeredQuestions.find((q) => q.id === f.questionId)?.text ?? 'Question'}: ${f.answer}`,
+        clear: () => setQuestionFilters((list) => list.filter((x) => x.questionId !== f.questionId)),
+      })),
+  ].filter(Boolean);
+  const clearAll = () => {
+    setFilters(NO_FILTERS);
+    setQuestionFilters([]);
+    setQuery('');
+  };
 
   const columns = [
+    { key: 'code', header: 'Vendor ID', sortable: true, render: (v) => v.code || <span className="text-muted">—</span> },
     {
       key: 'name',
       header: 'Vendor name',
@@ -147,32 +173,32 @@ export default function VendorsPage() {
 
       <Card padded={false} className="flex min-h-0 flex-1 flex-col">
         <div className="flex shrink-0 flex-col gap-2.5 p-4">
-          <SearchInput value={query} onChange={setQuery} placeholder="Search name, contact, phone or email" className="w-full sm:w-80" />
-          <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-[repeat(5,minmax(0,1fr))_auto]">
-            <SelectControl aria-label="State" value={filters.state} onChange={setFilter('state')} placeholder="State: All" options={stateOptions} />
-            <SelectControl aria-label="District" value={filters.district} onChange={setFilter('district')} placeholder="District: All" options={districtOptions} />
-            <SelectControl aria-label="City" value={filters.city} onChange={setFilter('city')} placeholder="City: All" options={cityOptions} />
-            <SelectControl
-              aria-label="Service"
-              value={filters.categoryId}
-              onChange={setFilter('categoryId')}
-              placeholder="Service: All"
-              options={services.map((c) => ({ value: c.id, label: c.name }))}
-            />
-            <SelectControl aria-label="Status" value={filters.status} onChange={setFilter('status')} placeholder="Status: All" options={VENDOR_STATUSES.map((s) => s.value)} />
-            {filtered && (
-              <Button
-                icon={X}
-                variant="ghost"
-                onClick={() => {
-                  setFilters(NO_FILTERS);
-                  setQuery('');
-                }}
-              >
-                Clear
-              </Button>
-            )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <SearchInput value={query} onChange={setQuery} placeholder="Search ID, name, contact, phone or email" className="w-full sm:w-80" />
+            <Button icon={SlidersHorizontal} onClick={() => setFilterOpen(true)} className="relative">
+              Filters
+              {chips.length > 0 && <span className="absolute -right-1 -top-1 size-2.5 rounded-full bg-gold ring-2 ring-surface" aria-label="Filters are on" />}
+            </Button>
           </div>
+          {(chips.length > 0 || query.trim()) && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[13px] text-muted">Active filters:</span>
+              {chips.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  onClick={chip.clear}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-brand-line bg-brand-soft px-3 text-[13px] font-medium text-brand-ink hover:bg-brand-soft-hover"
+                >
+                  {chip.label}
+                  <X className="size-3.5" aria-label="Remove filter" />
+                </button>
+              ))}
+              <button type="button" onClick={clearAll} className="text-[13px] font-semibold text-brand-ink hover:underline">
+                Clear all
+              </button>
+            </div>
+          )}
         </div>
         <div className="flex min-h-0 flex-1 flex-col px-2 pb-4 sm:px-4">
           <DataTable
@@ -197,6 +223,21 @@ export default function VendorsPage() {
           />
         </div>
       </Card>
+      <VendorFilterDrawer
+        open={filterOpen}
+        onClose={closeFilters}
+        onClear={() => {
+          setFilters(NO_FILTERS);
+          setQuestionFilters([]);
+        }}
+        filters={filters}
+        setFilter={setFilter}
+        options={{ state: stateOptions, district: districtOptions, city: cityOptions }}
+        services={services}
+        questions={answeredQuestions}
+        questionFilters={questionFilters}
+        setQuestionFilters={setQuestionFilters}
+      />
     </div>
   );
 }

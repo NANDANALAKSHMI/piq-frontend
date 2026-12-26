@@ -23,6 +23,7 @@ function toVendor(snapshot) {
   const data = snapshot.data();
   return {
     id: snapshot.id,
+    code: data.code ?? '',
     name: data.name ?? '',
     contactPerson: data.contactPerson ?? '',
     phone: data.phone ?? '',

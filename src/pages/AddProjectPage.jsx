@@ -16,7 +16,7 @@ import QuickAddClientModal from '../features/projects/QuickAddClientModal.jsx';
 import QuickAddServiceModal from '../features/services/QuickAddServiceModal.jsx';
 import PeoplePicker from '../features/projects/PeoplePicker.jsx';
 import useQuestions from '../hooks/useQuestions.js';
-import { Chip } from '../components/common/Tabs.jsx';
+import QuestionFilters, { filterableQuestions, matchesAnswers } from '../features/vendors/QuestionFilters.jsx';
 import { cn, daysFromToday } from '../utils/formatters.js';
 
 function SectionTitle({ number, title, subtitle, action }) {
@@ -96,8 +96,7 @@ function AddProjectForm({ project }) {
   /** Narrow the suggested vendors to those who answered a question Yes (or No). */
   const { questions } = useQuestions();
   const [vendorFilters, setVendorFilters] = useState([]); // [{ questionId, answer }], a vendor must match every one
-  const filterQuestions = questions.filter((q) => q.active && (q.type === 'yesno' || q.type === 'options'));
-  const setAnswer = (questionId, answer) => setVendorFilters((list) => list.map((f) => (f.questionId === questionId ? { ...f, answer } : f)));
+  const filterQuestions = filterableQuestions(questions);
   const answeredFilters = vendorFilters.filter((f) => f.answer);
 
   const set = (patch) => setForm((current) => ({ ...current, ...patch }));
@@ -120,7 +119,7 @@ function AddProjectForm({ project }) {
   const vendorRows = chosen
     .map((service) => {
       const picked = form.vendorChoices[service.id] ?? '';
-      const matches = (v) => answeredFilters.every((f) => v.answers?.[f.questionId] === f.answer);
+      const matches = (v) => matchesAnswers(v, answeredFilters);
       // a vendor already picked stays listed even if the filter would hide it
       return { service, options: suggestVendors(vendors, service.id).filter((v) => matches(v) || v.id === picked), chosen: picked };
     })
@@ -342,47 +341,8 @@ function AddProjectForm({ project }) {
             subtitle="Optional. Vendors offering the chosen services; preferred vendors first."
           />
           {filterQuestions.length > 0 && (
-            <div className="mb-3 flex flex-col gap-2">
-              {vendorFilters.map(({ questionId, answer }) => {
-                const question = filterQuestions.find((q) => q.id === questionId);
-                if (!question) return null;
-                return (
-                  <div key={questionId} className="flex flex-wrap items-center gap-2">
-                    <span className="min-w-0 flex-1 text-[13px] font-semibold text-ink">{question.text}</span>
-                    {question.type === 'yesno' ? (
-                      ['Yes', 'No'].map((a) => (
-                        <Chip key={a} active={answer === a} onClick={() => setAnswer(questionId, a)}>
-                          {a}
-                        </Chip>
-                      ))
-                    ) : (
-                      <SelectControl
-                        aria-label={`Answer: ${question.text}`}
-                        value={answer}
-                        onChange={(e) => setAnswer(questionId, e.target.value)}
-                        placeholder="Any answer"
-                        options={question.options}
-                        className="w-full sm:w-48"
-                      />
-                    )}
-                    <button type="button" aria-label={`Remove filter: ${question.text}`} onClick={() => setVendorFilters((list) => list.filter((f) => f.questionId !== questionId))} className="px-1 text-[16px] text-muted hover:text-ink">
-                      ×
-                    </button>
-                  </div>
-                );
-              })}
-              {filterQuestions.some((q) => !vendorFilters.some((f) => f.questionId === q.id)) && (
-                <SelectControl
-                  aria-label="Add a vendor question filter"
-                  value=""
-                  onChange={(e) => {
-                    const next = filterQuestions.find((q) => q.id === e.target.value);
-                    if (next) setVendorFilters((list) => [...list, { questionId: next.id, answer: next.type === 'yesno' ? 'Yes' : '' }]);
-                  }}
-                  placeholder={vendorFilters.length ? 'Add another question' : 'Filter vendors by question'}
-                  options={filterQuestions.filter((q) => !vendorFilters.some((f) => f.questionId === q.id)).map((q) => ({ value: q.id, label: q.text }))}
-                />
-              )}
+            <div className="mb-3">
+              <QuestionFilters questions={filterQuestions} filters={vendorFilters} onChange={setVendorFilters} />
             </div>
           )}
           <div className="flex flex-col gap-3">

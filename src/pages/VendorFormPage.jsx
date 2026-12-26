@@ -17,6 +17,7 @@ import { useAppData } from '../context/AppDataContext.jsx';
 import useServices from '../hooks/useServices.js';
 import useLocations from '../hooks/useLocations.js';
 import LocationFields from '../features/vendors/LocationFields.jsx';
+import { nextVendorCode } from '../features/vendors/vendorCode.js';
 import { VENDOR_STATUSES } from '../features/vendors/vendorStatus.js';
 import { cn } from '../utils/formatters.js';
 
@@ -41,7 +42,7 @@ const EMAIL = /^\S+@\S+\.\S+$/;
 
 /** The add / edit form. Mounted once the vendor (when editing) has loaded, so `initial` is final. */
 function VendorForm({ initial, vendorId }) {
-  const { addVendor, updateVendor } = useAppData();
+  const { vendors, addVendor, updateVendor } = useAppData();
   const { services, loading: servicesLoading } = useServices();
   const { questions } = useQuestions();
   const activeQuestions = questions.filter((q) => q.active);
@@ -96,6 +97,8 @@ function VendorForm({ initial, vendorId }) {
       // keep answers only for questions that still exist
       answers: Object.fromEntries(Object.entries(form.answers).filter(([id, answer]) => questions.some((q) => q.id === id) && String(answer).trim())),
       status: form.status,
+      // the id carries the state, so a new vendor (or a changed state) gets a fresh one
+      code: editing && initial.code && form.state === initial.state ? initial.code : nextVendorCode(form.state, vendors),
     };
 
     setSaving(true);

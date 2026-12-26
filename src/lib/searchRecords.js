@@ -47,6 +47,7 @@ export const enquiryRecord = (enquiry) => ({
 
 export const vendorRecord = (vendor) => ({
   objectID: vendor.id,
+  code: vendor.code,
   name: vendor.name,
   contactPerson: vendor.contactPerson,
   phone: vendor.phone,

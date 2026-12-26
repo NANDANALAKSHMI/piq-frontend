@@ -114,6 +114,7 @@ export default function VendorDetailPage() {
         <Card>
           <CardHeader title="Contact details" />
           <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Detail label="Vendor ID">{vendor.code}</Detail>
             <Detail label="Vendor name">{vendor.name}</Detail>
             <Detail label="Contact person">{vendor.contactPerson}</Detail>
             <Detail label="Phone">
